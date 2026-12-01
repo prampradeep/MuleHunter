@@ -1,0 +1,8 @@
+# Pins of packages pre-installed in the Cloudera AI runtime (mlflow-cml-plugin, mlflow-skinny, raz-client, cml).
+# Use as: pip install -r requirements.txt -c constraints-cloudera.txt
+# Without these, streamlit/openai pull protobuf 7, numpy 2 and newer typing-extensions/requests, which break MLflow
+# logging to Cloudera AI Experiments.
+protobuf==4.25.3
+typing-extensions==4.10.0
+requests==2.32.3
+numpy<2

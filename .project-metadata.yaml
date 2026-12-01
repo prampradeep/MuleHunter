@@ -1,0 +1,150 @@
+# Cloudera AI AMP specification - lets you create the whole demo from Cloudera AI:
+#   Projects > New Project > AMPs / Git (point at this repo) - tasks below run automatically.
+# This AMP path loads data through Trino (no CDE needed) at the 'small' scale.
+name: MuleHunter - Money-Mule Detection on an Iceberg Lakehouse
+description: >-
+  Consortium mule-account detection inspired by RBI Innovation Hub's MuleHunter.AI: synthetic 5-bank data,
+  Iceberg feature store on Trino, graph analytics, MLflow experiments, SHAP reason codes, a real-time model
+  endpoint and the MuleHunter Command Center web app (React) with GenAI copilot.
+author: Cloudera Solutions Engineering
+specification_version: 1.0
+prototype_version: 2.0
+date: "2026-11-27"
+
+environment_variables:
+  TRINO_HOST:
+    default: ""
+    description: "CDW Trino Virtual Warehouse host name (no https://)"
+    required: true
+  TRINO_AUTH:
+    default: "jwt"
+    description: "jwt (CDP token, default) | ldap (workload user/password)"
+  TRINO_JWT:
+    default: ""
+    description: "JWT for Trino; leave empty to use the session's /tmp/jwt (CDP token)"
+  TRINO_USER:
+    default: ""
+    description: "Workload user for Trino (defaults to HADOOP_USER_NAME)"
+  TRINO_PASSWORD:
+    default: ""
+    description: "Workload password, only for TRINO_AUTH=ldap (defaults to WORKLOAD_PASSWORD)"
+  TRINO_CATALOG:
+    default: "iceberg"
+    description: "Trino catalog exposing Iceberg tables"
+  TRINO_VERIFY:
+    default: "true"
+    description: "true | false | path to CA bundle (Private Cloud self-signed TLS)"
+  MH_SCHEMA:
+    default: "mulehunter"
+    description: "Schema / database for all demo tables"
+  LLM_BASE_URL:
+    default: ""
+    description: "Optional OpenAI-compatible endpoint for the GenAI copilot (…/v1)"
+  LLM_MODEL:
+    default: ""
+    description: "Optional model id served by the LLM endpoint"
+  MH_MODE:
+    default: "trino"
+    description: "trino (read the Iceberg lakehouse) | local (self-contained DuckDB demo data, no CDW needed)"
+
+runtimes:
+  - editor: JupyterLab
+    kernel: Python 3.11
+    edition: Standard
+
+tasks:
+  - type: run_session
+    name: Install dependencies
+    script: scripts/install_dependencies.py
+    short_summary: Install Python dependencies
+    kernel: python3
+    cpu: 2
+    memory: 4
+
+  - type: create_job
+    name: "MH 1 - Create Iceberg tables"
+    entity_label: mh_setup_tables
+    script: jobs/setup_tables.py
+    arguments: None
+    short_summary: Create schema, raw/ops tables and feature-store tables
+    kernel: python3
+    cpu: 1
+    memory: 2
+    environment:
+      TASK_TYPE: CREATE/RUN_JOB
+  - type: run_job
+    entity_label: mh_setup_tables
+    short_summary: Creating Iceberg tables
+
+  - type: create_job
+    name: "MH 2 - Load synthetic data via Trino"
+    entity_label: mh_load_data
+    script: scripts/load_data_via_trino.py
+    arguments: None
+    short_summary: Generate the small-scale consortium dataset and insert it through Trino
+    kernel: python3
+    cpu: 2
+    memory: 8
+    environment:
+      TASK_TYPE: CREATE/RUN_JOB
+  - type: run_job
+    entity_label: mh_load_data
+    short_summary: Loading data
+
+  - type: create_job
+    name: "MH 3 - Materialise features"
+    entity_label: mh_features
+    script: jobs/materialize_features.py
+    arguments: None
+    short_summary: Write-audit-publish all feature groups and refresh the online store
+    kernel: python3
+    cpu: 2
+    memory: 8
+    environment:
+      TASK_TYPE: CREATE/RUN_JOB
+  - type: run_job
+    entity_label: mh_features
+    short_summary: Materialising features
+
+  - type: create_job
+    name: "MH 4 - Retrain (champion/challenger)"
+    entity_label: mh_retrain
+    script: jobs/retrain_model.py
+    arguments: None
+    short_summary: Train, log to MLflow, register and export the champion
+    kernel: python3
+    cpu: 2
+    memory: 8
+    environment:
+      TASK_TYPE: CREATE/RUN_JOB
+  - type: run_job
+    entity_label: mh_retrain
+    short_summary: Training
+
+  - type: create_job
+    name: "MH 5 - Batch score + alerts"
+    entity_label: mh_score
+    script: jobs/batch_score.py
+    arguments: None
+    short_summary: Score every account and raise capacity-based alerts
+    kernel: python3
+    cpu: 2
+    memory: 4
+    environment:
+      TASK_TYPE: CREATE/RUN_JOB
+  - type: run_job
+    entity_label: mh_score
+    short_summary: Scoring
+
+  - type: start_application
+    name: MuleHunter Command Center
+    subdomain: mulehunter
+    script: app/launch_web.py
+    short_summary: Start the MuleHunter Command Center
+    long_summary: >-
+      React web app + FastAPI - overview, alerts, account investigation, mule network, follow-the-money with
+      one-click liens, data & model trust, ask-the-data. Ships pre-built in web/dist (no Node.js needed).
+    cpu: 2
+    memory: 4
+    environment_variables:
+      TASK_TYPE: START_APPLICATION

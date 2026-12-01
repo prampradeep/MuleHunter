@@ -1,0 +1,106 @@
+# Iceberg Feature Store - feature registry (single source of truth).
+#
+# Drives: (1) DDL of fs_fg_<group> offline tables and the fs_online_account_features table,
+#         (2) the fs_feature_registry Iceberg table (discoverable via Trino),
+#         (3) human-readable SHAP reason codes and typology attribution in the model endpoint + app.
+#
+# reason: Python format string, {v} = feature value.  typology: used to aggregate SHAP into mule patterns.
+entity: account_id
+owner: fraud-risk-analytics
+
+typologies:
+  PASS_THROUGH: "Rapid pass-through / layering"
+  FAN_IN: "Many-to-one collection of victim funds"
+  CASH_OUT: "Cash-out via ATM / crypto / wallets"
+  VELOCITY: "Sudden velocity & volume spike"
+  DORMANCY: "Dormant account reactivation"
+  KYC_PROFILE: "Weak KYC / profile mismatch"
+  DEVICE_SHARING: "Shared device / handler-controlled access"
+  NETWORK: "Linked to known mule network"
+  STRUCTURING: "Threshold avoidance (structuring)"
+
+groups:
+  txn_behaviour:
+    description: Ledger behaviour over the trailing window (velocity, pass-through, dwell time, cash-out).
+    source: sql
+    sql_file: feature_store/sql/fg_txn_behaviour.sql
+    features:
+      - {name: txn_cnt_30d, dtype: bigint, typology: VELOCITY, reason: "{v:.0f} transactions in 30 days", description: Successful transactions in window}
+      - {name: cr_cnt_30d, dtype: bigint, typology: VELOCITY, reason: "{v:.0f} credits in 30 days", description: Credit count}
+      - {name: dr_cnt_30d, dtype: bigint, typology: VELOCITY, reason: "{v:.0f} debits in 30 days", description: Debit count}
+      - {name: cr_amt_30d, dtype: double, typology: VELOCITY, reason: "Rs {v:,.0f} credited in 30 days", description: Total credited amount}
+      - {name: dr_amt_30d, dtype: double, typology: VELOCITY, reason: "Rs {v:,.0f} debited in 30 days", description: Total debited amount}
+      - {name: pass_through_ratio_30d, dtype: double, typology: PASS_THROUGH, reason: "{v:.0%} of incoming funds moved out again", description: Debit amount / credit amount (capped at 5)}
+      - {name: quick_out_ratio_30d, dtype: double, typology: PASS_THROUGH, reason: "{v:.0%} of debits within 60 min of a credit", description: Share of debits within 60 minutes of the last credit}
+      - {name: median_dwell_minutes_30d, dtype: double, typology: PASS_THROUGH, reason: "Money stays only ~{v:.0f} min before moving out", description: Median minutes between a credit and the next debit}
+      - {name: uniq_cr_counterparties_30d, dtype: bigint, typology: FAN_IN, reason: "{v:.0f} distinct senders", description: Distinct remitters}
+      - {name: uniq_dr_counterparties_30d, dtype: bigint, typology: PASS_THROUGH, reason: "{v:.0f} distinct beneficiaries paid", description: Distinct beneficiaries}
+      - {name: fan_in_ratio_30d, dtype: double, typology: FAN_IN, reason: "Fan-in ratio {v:.1f} (senders per beneficiary)", description: Distinct senders / (distinct beneficiaries + 1)}
+      - {name: max_single_credit_30d, dtype: double, typology: VELOCITY, reason: "Largest single credit Rs {v:,.0f}", description: Largest single credit}
+      - {name: credit_to_declared_turnover_30d, dtype: double, typology: KYC_PROFILE, reason: "Credits are {v:.1f}x the declared monthly turnover", description: 30d credits / declared monthly turnover}
+      - {name: recent_7d_credit_share, dtype: double, typology: VELOCITY, reason: "{v:.0%} of 30-day credits arrived in the last 7 days", description: Share of 30d credits in last 7 days}
+      - {name: night_txn_ratio_30d, dtype: double, typology: VELOCITY, reason: "{v:.0%} of transactions between 00:00-05:00 IST", description: Night-time transaction share}
+      - {name: round_amount_ratio_30d, dtype: double, typology: STRUCTURING, reason: "{v:.0%} round-figure amounts", description: Share of amounts that are multiples of Rs 1000}
+      - {name: near_threshold_txn_cnt_30d, dtype: bigint, typology: STRUCTURING, reason: "{v:.0f} transactions just under Rs 50,000", description: Transactions between Rs 45k and Rs 50k}
+      - {name: atm_wdl_to_credit_ratio_30d, dtype: double, typology: CASH_OUT, reason: "{v:.0%} of credits withdrawn as cash at ATMs", description: ATM withdrawals / credits}
+      - {name: distinct_atm_cities_30d, dtype: bigint, typology: CASH_OUT, reason: "ATM withdrawals in {v:.0f} cities", description: Distinct ATM cities}
+      - {name: vda_wallet_dr_amt_30d, dtype: double, typology: CASH_OUT, reason: "Rs {v:,.0f} moved to crypto/wallets", description: Debits to VDA exchanges and wallets}
+      - {name: cross_bank_ratio_30d, dtype: double, typology: PASS_THROUGH, reason: "{v:.0%} of transfers are with other consortium banks", description: Share of counterparties at another consortium bank}
+      - {name: active_days_30d, dtype: bigint, typology: VELOCITY, reason: "Active on {v:.0f} of 30 days", description: Days with activity}
+      - {name: max_daily_txn_cnt_30d, dtype: bigint, typology: VELOCITY, reason: "Up to {v:.0f} transactions in a single day", description: Max transactions on one day}
+      - {name: tiny_credit_cnt_30d, dtype: bigint, typology: KYC_PROFILE, reason: "{v:.0f} tiny (<= Rs 10) 'verification' credits", description: Penny-drop style credits}
+      - {name: avg_balance_30d, dtype: double, typology: PASS_THROUGH, reason: "Average balance only Rs {v:,.0f}", description: Average running balance}
+      - {name: failed_txn_cnt_30d, dtype: bigint, typology: VELOCITY, reason: "{v:.0f} failed transactions", description: Failed transactions}
+      - {name: reactivation_gap_days, dtype: bigint, typology: DORMANCY, reason: "Reactivated after {v:.0f} days of inactivity", description: Days between previous activity and first activity in window}
+
+  profile_kyc:
+    description: Customer / account profile, KYC strength and consortium-wide identity linkage.
+    source: sql
+    sql_file: feature_store/sql/fg_profile_kyc.sql
+    features:
+      - {name: customer_age, dtype: bigint, typology: KYC_PROFILE, reason: "Customer age {v:.0f}", description: Age at as_of_date}
+      - {name: account_age_days, dtype: bigint, typology: KYC_PROFILE, reason: "Account opened only {v:.0f} days ago", description: Days since account opening}
+      - {name: kyc_strength, dtype: bigint, typology: KYC_PROFILE, reason: "KYC strength {v:.0f}/3", description: "3=FULL_KYC, 2=VCIP, 1=EKYC_OTP, 0=MIN_KYC"}
+      - {name: is_digital_onboarding, dtype: bigint, typology: KYC_PROFILE, reason: "Onboarded fully digitally", description: Digital onboarding flag}
+      - {name: is_bc_agent_onboarding, dtype: bigint, typology: KYC_PROFILE, reason: "Onboarded via BC agent", description: Business-correspondent onboarding flag}
+      - {name: is_student, dtype: bigint, typology: KYC_PROFILE, reason: "Student account", description: Occupation is Student}
+      - {name: is_basic_account, dtype: bigint, typology: KYC_PROFILE, reason: "Basic savings (BSBDA) account", description: BSBDA flag}
+      - {name: declared_annual_income, dtype: double, typology: KYC_PROFILE, reason: "Declared income Rs {v:,.0f}/yr", description: Declared annual income}
+      - {name: declared_monthly_turnover, dtype: double, typology: KYC_PROFILE, reason: "Declared turnover Rs {v:,.0f}/month", description: Declared monthly turnover}
+      - {name: pan_linked_accounts, dtype: bigint, typology: NETWORK, reason: "Same PAN holds {v:.0f} accounts across consortium banks", description: Accounts across the consortium sharing the PAN token}
+      - {name: mobile_linked_customers, dtype: bigint, typology: DEVICE_SHARING, reason: "Mobile number shared by {v:.0f} customers", description: Customers sharing the registered mobile token}
+      - {name: geo_risk_branch, dtype: bigint, typology: KYC_PROFILE, reason: "Account domiciled in a high-risk district", description: Branch in a known cyber-fraud hotspot district}
+
+  device_digital:
+    description: Device, IP and beneficiary-management behaviour (digital channel risk).
+    source: sql
+    sql_file: feature_store/sql/fg_device_digital.sql
+    features:
+      - {name: distinct_devices_30d, dtype: bigint, typology: DEVICE_SHARING, reason: "{v:.0f} devices used", description: Distinct devices}
+      - {name: distinct_ips_30d, dtype: bigint, typology: DEVICE_SHARING, reason: "{v:.0f} IP addresses used", description: Distinct IPs}
+      - {name: distinct_ip_cities_30d, dtype: bigint, typology: DEVICE_SHARING, reason: "Logins from {v:.0f} cities", description: Distinct IP geo-cities}
+      - {name: vpn_hosting_login_ratio_30d, dtype: double, typology: DEVICE_SHARING, reason: "{v:.0%} of logins from VPN / data-centre IPs", description: Share of sessions from VPN or hosting IPs}
+      - {name: credential_change_events_30d, dtype: bigint, typology: DEVICE_SHARING, reason: "{v:.0f} device-bind / SIM-change / MPIN-reset events", description: Credential and binding changes}
+      - {name: max_accounts_per_device_30d, dtype: bigint, typology: DEVICE_SHARING, reason: "Device shared with {v:.0f} accounts", description: Max accounts seen on any device used by this account}
+      - {name: max_accounts_per_ip_30d, dtype: bigint, typology: DEVICE_SHARING, reason: "IP shared with {v:.0f} accounts", description: Max accounts seen on any IP used by this account}
+      - {name: risky_device_flag, dtype: bigint, typology: DEVICE_SHARING, reason: "Rooted / emulator / tampered app detected", description: Rooted, emulator or tampered app}
+      - {name: night_login_ratio_30d, dtype: double, typology: DEVICE_SHARING, reason: "{v:.0%} of logins at night", description: Night login share}
+      - {name: new_beneficiaries_30d, dtype: bigint, typology: PASS_THROUGH, reason: "{v:.0f} new beneficiaries added", description: Beneficiaries added in window}
+      - {name: quick_beneficiary_txn_cnt_30d, dtype: bigint, typology: PASS_THROUGH, reason: "{v:.0f} transfers within 15 min of adding the beneficiary", description: Beneficiaries paid within 15 minutes of being added}
+      - {name: min_bene_to_txn_minutes_30d, dtype: double, typology: PASS_THROUGH, reason: "Paid a new beneficiary {v:.0f} min after adding", description: Minimum minutes from beneficiary add to first transfer}
+
+  graph_network:
+    description: Graph analytics on money-flow and identity-link graphs (computed in Python, notebook 04).
+    source: python
+    module: mulehunter.graph_features.compute_graph_features
+    features:
+      - {name: money_in_degree, dtype: bigint, typology: FAN_IN, reason: "Receives from {v:.0f} consortium accounts", description: In-degree in money graph}
+      - {name: money_out_degree, dtype: bigint, typology: PASS_THROUGH, reason: "Pays {v:.0f} consortium accounts", description: Out-degree in money graph}
+      - {name: pagerank_score, dtype: double, typology: NETWORK, reason: "Money-flow centrality {v:.1f}x average", description: Amount-weighted PageRank x number of nodes}
+      - {name: known_mule_neighbors_1hop, dtype: bigint, typology: NETWORK, reason: "Transacted directly with {v:.0f} confirmed mules", description: Confirmed mules one hop away (labels before as_of)}
+      - {name: known_mule_neighbors_2hop, dtype: bigint, typology: NETWORK, reason: "{v:.0f} confirmed mules within two hops", description: Confirmed mules two hops away}
+      - {name: identity_cluster_size, dtype: bigint, typology: DEVICE_SHARING, reason: "Part of a {v:.0f}-account shared device/IP/mobile cluster", description: Size of identity-link connected component}
+      - {name: identity_cluster_known_mules, dtype: bigint, typology: NETWORK, reason: "Identity cluster contains {v:.0f} confirmed mules", description: Confirmed mules in identity cluster (excluding self)}
+      - {name: community_size, dtype: bigint, typology: NETWORK, reason: "Money community of {v:.0f} accounts", description: Louvain community size in money graph}
+      - {name: community_known_mule_ratio, dtype: double, typology: NETWORK, reason: "{v:.0%} of its money community are confirmed mules", description: Share of confirmed mules in Louvain community (excluding self)}
+      - {name: clustering_coeff, dtype: double, typology: NETWORK, reason: "Local clustering {v:.2f}", description: Local clustering coefficient}

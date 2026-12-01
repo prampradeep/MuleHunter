@@ -1,0 +1,4 @@
+# CDE python-env resource for the MuleHunter Spark jobs (only the generator needs extra libraries)
+numpy>=1.24,<2.3
+pandas>=2.0,<2.3
+pyarrow>=12,<19

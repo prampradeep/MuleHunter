@@ -1,0 +1,25 @@
+# Cloudera AI runtime: Python 3.10 / 3.11 (Standard edition, JupyterLab or Workbench editor)
+# NOTE: mlflow is pre-installed and wired to Cloudera AI Experiments - do NOT reinstall/upgrade it here.
+trino>=0.328
+pandas>=2.0
+numpy>=1.24
+pyarrow>=12
+pyyaml>=6.0
+scipy>=1.10
+scikit-learn>=1.3
+xgboost>=2.0
+shap>=0.44
+networkx>=3.1
+matplotlib>=3.7
+requests>=2.31
+httpx>=0.25
+openai>=1.30
+# web application (React Command Center: app/launch_web.py); duckdb only for local demo mode
+fastapi>=0.110
+uvicorn>=0.29
+duckdb>=1.0
+# classic Streamlit application (tested with streamlit 1.66.1; newer releases remove APIs the app uses)
+streamlit>=1.40,<=1.66.1
+altair>=5.0
+plotly>=5.18
+pyvis==0.3.2

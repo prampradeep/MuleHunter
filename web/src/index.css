@@ -1,0 +1,162 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  Design tokens. Brand: Cloudera orange + deep navy (swap the --brand-* / --navy-* values to match the official
+  brand guide exactly). Surfaces/text are semantic so light and dark themes share every component.
+  Risk colours deliberately avoid the brand orange so "risk" never reads as "brand".
+*/
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --color-brand-50: #fff4ec;
+  --color-brand-100: #ffe5d2;
+  --color-brand-200: #fec7a3;
+  --color-brand-300: #fda36b;
+  --color-brand-400: #fb8233;
+  --color-brand-500: #f96702;
+  --color-brand-600: #dc5500;
+  --color-brand-700: #b64404;
+  --color-brand-800: #91370b;
+  --color-brand-900: #762f0c;
+
+  --color-navy-50: #eef3f8;
+  --color-navy-100: #d6e1ec;
+  --color-navy-200: #adc3d9;
+  --color-navy-300: #7c9cbc;
+  --color-navy-400: #52779c;
+  --color-navy-500: #365b80;
+  --color-navy-600: #264564;
+  --color-navy-700: #1b344d;
+  --color-navy-800: #12263a;
+  --color-navy-900: #0b1d30;
+  --color-navy-950: #071423;
+
+  --color-sky-brand: #0a8bd6;
+
+  --color-risk-critical: #be123c;
+  --color-risk-high: #e11d48;
+  --color-risk-medium: #d97706;
+  --color-risk-low: #059669;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+
+  --shadow-card: 0 1px 2px rgb(11 29 48 / 0.06), 0 1px 3px rgb(11 29 48 / 0.06);
+  --shadow-pop: 0 10px 30px -8px rgb(11 29 48 / 0.25);
+}
+
+:root {
+  --canvas: #f4f6f9;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --line: #e3e8ef;
+  --ink: #0b1d30;
+  --ink-2: #44566b;
+  --ink-3: #7b8a9c;
+  color-scheme: light;
+}
+
+.dark {
+  --canvas: #071423;
+  --surface: #0e2135;
+  --surface-2: #132a42;
+  --line: #22394f;
+  --ink: #e8eef5;
+  --ink-2: #a9b8c8;
+  --ink-3: #74879b;
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-canvas text-ink font-sans antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+@utility card {
+  @apply rounded-xl border border-line bg-surface shadow-card;
+}
+@utility card-pad {
+  @apply p-4 sm:p-5;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium whitespace-nowrap
+    transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500
+    disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-brand-500 text-white shadow-sm hover:bg-brand-600;
+}
+@utility btn-secondary {
+  @apply btn border border-line bg-surface text-ink hover:bg-surface-2;
+}
+@utility btn-ghost {
+  @apply btn text-ink-2 hover:bg-surface-2 hover:text-ink;
+}
+@utility btn-danger {
+  @apply btn bg-risk-critical text-white hover:brightness-110;
+}
+@utility input {
+  @apply w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-3
+    focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 focus:outline-none;
+}
+@utility label {
+  @apply text-xs font-medium tracking-wide text-ink-3 uppercase;
+}
+@utility num {
+  @apply tabular-nums;
+}
+
+/* recharts tooltips & axes follow the theme */
+.recharts-cartesian-axis-tick-value {
+  fill: var(--ink-3);
+  font-size: 12px;
+}
+.recharts-cartesian-grid line {
+  stroke: var(--line);
+}
+.recharts-default-tooltip {
+  background: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 10px;
+  box-shadow: var(--shadow-pop);
+}
+.recharts-tooltip-label,
+.recharts-tooltip-item {
+  color: var(--ink) !important;
+  font-size: 12px;
+}
+.recharts-legend-item-text {
+  color: var(--ink-2) !important;
+  font-size: 12px;
+}
+.recharts-surface:focus,
+.recharts-wrapper:focus,
+.recharts-sector:focus {
+  outline: none;
+}
+
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.flow-animated {
+  stroke-dasharray: 6 6;
+  animation: flow-dash 1.2s linear infinite;
+}

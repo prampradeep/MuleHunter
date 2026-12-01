@@ -1,0 +1,60 @@
+# MuleHunter demo configuration.
+# ${VAR} / ${VAR:-default} are resolved from environment variables, so secrets
+# (passwords, tokens) live in Cloudera AI project environment variables, not here.
+
+project:
+  name: MuleHunter
+  timezone: Asia/Kolkata
+
+trino:                                   # CDW Trino Virtual Warehouse
+  host: ${TRINO_HOST}                    # e.g. trino-mulehunter.dw-xxxx.apps.<domain> (no https://)
+  port: ${TRINO_PORT:-443}
+  http_scheme: https
+  user: ${TRINO_USER:-${HADOOP_USER_NAME}}
+  password: ${TRINO_PASSWORD:-${WORKLOAD_PASSWORD}}
+  auth: ${TRINO_AUTH:-jwt}               # jwt (default) | ldap (workload user/password) | none
+  jwt_token: ${TRINO_JWT:-}              # a JWT; if empty the token is read from jwt_path
+  jwt_path: ${TRINO_JWT_PATH:-/tmp/jwt}  # Cloudera AI writes the user's CDP JWT here
+  verify: ${TRINO_VERIFY:-true}          # true | false | /path/to/ca-bundle.pem (Private Cloud self-signed)
+  catalog: ${TRINO_CATALOG:-iceberg}     # the Trino catalog that exposes Iceberg tables in your VW
+  schema: ${MH_SCHEMA:-mulehunter}
+
+spark:                                   # CDE / Spark side (same tables via the shared SDX metastore)
+  database: ${MH_SCHEMA:-mulehunter}
+
+data:
+  scale: ${MH_SCALE:-small}              # small | medium | large  (see src/mulehunter/datagen/generator.py)
+  end_date: "2026-10-25"                 # exclusive end of the simulated period
+  seed: 42
+
+feature_store:
+  registry_file: feature_store/feature_groups.yaml
+  window_days: 30                        # look-back window of every feature
+  first_snapshot_offset_days: 30         # first as_of_date = data start + 30d (needs a full window)
+  snapshot_every_days: 7                 # weekly feature snapshots -> point-in-time training
+  dq:
+    max_null_ratio: 0.02
+    min_row_ratio_vs_previous: 0.90
+    psi_warn: 0.10
+    psi_alert: 0.25
+
+model:
+  experiment_name: mulehunter-mule-detection
+  registered_model_name: mulehunter_mule_classifier
+  champion_metric: pr_auc
+  alert_capacity_per_day: 40             # investigator capacity -> threshold is set by capacity, not 0.5
+  risk_bands: {CRITICAL: 0.85, HIGH: 0.6, MEDIUM: 0.35}
+  artifact_dir: model/artifacts          # champion exported here for the Cloudera AI model endpoint
+
+model_endpoint:                          # filled after notebook 07 deploys the model
+  url: ${MODEL_ENDPOINT_URL:-}
+  access_key: ${MODEL_ACCESS_KEY:-}
+  api_key: ${MODEL_API_KEY:-}
+
+llm:                                     # any OpenAI-compatible endpoint (e.g. Cloudera AI Inference)
+  base_url: ${LLM_BASE_URL:-}            # e.g. https://<inference-host>/namespaces/serving-default/endpoints/<name>/v1
+  model: ${LLM_MODEL:-}
+  api_key: ${LLM_API_KEY:-}              # a JWT; if empty the token is read from jwt_path
+  jwt_path: ${LLM_JWT_PATH:-/tmp/jwt}    # Cloudera AI writes the user's CDP JWT here
+  verify: ${LLM_VERIFY:-true}
+  temperature: 0.1
